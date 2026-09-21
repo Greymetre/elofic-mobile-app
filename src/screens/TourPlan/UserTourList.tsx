@@ -27,16 +27,36 @@ const UserTourList = ({ navigation, route }: any) => {
   const [statusLoading, setStatusLoading] = useState(false);
   const { mutateAsync: changeStatusApi } = useMutateChangeTourStatusApi();
   // ── Date range state ────────────────────────────────────────
-  const [startDate, setStartDate] = useState<Date | null>(null);
-  const [endDate, setEndDate] = useState<Date | null>(null);
-  const [rangeType, setRangeType] = useState<string>('custom'); // optional
+  // Default: MTD (1st of current month → today)
+  const [startDate, setStartDate] = useState<Date | null>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+  });
+  const [endDate, setEndDate] = useState<Date | null>(() => {
+    const end = new Date();
+    end.setHours(23, 59, 59, 999);
+    return end;
+  });
+  const [rangeType, setRangeType] = useState<string>('currentMonth');
   const { user } = useAppSelector((state) => state.auth);
 
 
   // Format date helper (same as AttendanceReport)
   const formatYYYYMMDD = (date: Date | null): string | undefined => {
     if (!date) return undefined;
-    return date.toISOString().split('T')[0];
+    // Use local date parts; toISOString() shifts to UTC and gives the previous day in IST
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+
+  // Parses "DD-MM-YYYY" (or "YYYY-MM-DD") into a sortable timestamp
+  const toTime = (value: string): number => {
+    const parts = value?.split('-') ?? [];
+    if (parts.length !== 3) return 0;
+    const [a, b, c] = parts.map(Number);
+    return a > 31 ? new Date(a, b - 1, c).getTime() : new Date(c, b - 1, a).getTime();
   };
 
   const loadTourPlans = async () => {
@@ -54,7 +74,8 @@ const UserTourList = ({ navigation, route }: any) => {
       const res = await mutateTOurSelectPlan(payload);
 
       if (res?.data?.status === 'success') {
-        setTourPlanData(res?.data?.data?.data || res?.data?.data || []);
+        const list = res?.data?.data?.data || res?.data?.data || [];
+        setTourPlanData([...list].sort((x: any, y: any) => toTime(x?.date) - toTime(y?.date)));
       } else {
         setTourPlanData([]);
       }
