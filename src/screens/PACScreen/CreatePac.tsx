@@ -562,7 +562,7 @@ const PromotionalActivityFormScreen = ({ navigation, route }: any) => {
       setCustomerLoading(true);
 
       const response = await fetch(
-        `https://elofic.fieldkonnect.io/api/order/secondary-customers?page=${page}&global_search=${search}&restrict=${participantType?.toUpperCase()}`,
+        `https://elofic.fieldkonnect.io/api/order/secondary-customers?page=${page}&global_search=${encodeURIComponent(search)}&type=${participantType?.toUpperCase()}`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -1684,6 +1684,9 @@ const PromotionalActivityFormScreen = ({ navigation, route }: any) => {
                 <TouchableOpacity
                   key={item}
                   onPress={() => {
+                    if (item !== participantType) {
+                      setSelectedCustomer(null);
+                    }
                     setParticipantType(item);
                     setParticipantModal(false);
                   }}
@@ -1763,10 +1766,10 @@ const PromotionalActivityFormScreen = ({ navigation, route }: any) => {
               marginVertical: 15,
             }}
           >
-            Select Manager
+            Select {participantType || 'Customer'}
           </AppText>
           <TextInput
-            placeholder="Search Customer"
+            placeholder={`Search ${participantType || 'Customer'}`}
             value={customerSearch}
             onChangeText={setCustomerSearch}
             style={{
