@@ -37,6 +37,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import useLocationHook from '../../api/hooks/uselocationhook';
 import { useFocusEffect } from '@react-navigation/native';
 import LocationService from '../../utils/Location/LocationService';
+import { ensureTrackingReady } from '../../utils/Location/trackingReadiness';
 import { requestLocationPermission } from '../../utils/Location/permissions';
 
 interface DropdownItem {
@@ -594,6 +595,8 @@ const AttendanceScreen: React.FC<{ navigation: any; route: any }> = ({ navigatio
         showTourPlanRequiredAlert();
         return;
       }
+      // Tracking must be able to run in background / after app kill.
+      if (!(await ensureTrackingReady())) return;
     }
 
     if (!location) {

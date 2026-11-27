@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import axios from 'axios';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../utils/Types';
@@ -37,6 +37,12 @@ import Complaint from '../screens/Complaint';
 import CreateComplaint from '../screens/Complaint/CreateComplaint';
 import ComplaintDetails from '../screens/Complaint/ComplaintDetails';
 import ForceUpdateScreen from '../screens/Login/ForceUpdateScreen';
+import MockLocationScreen from '../screens/Login/MockLocationScreen';
+import {
+  checkMockLocation,
+  isMockLocationBlocked,
+  subscribeMockLocation,
+} from '../utils/Location/mockLocationGuard';
 import Notifications from '../screens/Notifications';
 import MyProfile from '../screens/MyProfile';
 import AttendanceOverviewScreen from '../screens/AttendanceOverview';
@@ -52,6 +58,21 @@ const Routes = () => {
   );
   const dispatch = useDispatch();
   const [forceUpdateRequired, setForceUpdateRequired] = useState(false);
+  const [mockLocationBlocked, setMockLocationBlocked] = useState(isMockLocationBlocked());
+
+  // Block the app while a fake / mock GPS location is active. Re-checked
+  // whenever the app comes back to the foreground.
+  useEffect(() => {
+    const unsubscribe = subscribeMockLocation(setMockLocationBlocked);
+    checkMockLocation();
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') checkMockLocation();
+    });
+    return () => {
+      unsubscribe();
+      appStateSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     dispatch(setActiveBg(false));
@@ -91,7 +112,7 @@ const Routes = () => {
   return (
     <>
       <Stack.Navigator
-        key={forceUpdateRequired ? 'force-update' : (token ? 'authenticated' : 'guest')}
+        key={forceUpdateRequired ? 'force-update' : mockLocationBlocked ? 'mock-location' : (token ? 'authenticated' : 'guest')}
         screenOptions={{
           headerShown: false,
           header: (props) => <CustomHeader {...props} />
@@ -99,6 +120,8 @@ const Routes = () => {
       >
         {forceUpdateRequired ? (
           <Stack.Screen name='ForceUpdateScreen' component={ForceUpdateScreen} />
+        ) : mockLocationBlocked ? (
+          <Stack.Screen name='MockLocationScreen' component={MockLocationScreen} />
         ) : !token ? (
           <>
             <Stack.Screen name='LoginScreen' component={LoginScreen} />

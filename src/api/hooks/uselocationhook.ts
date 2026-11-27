@@ -6,6 +6,7 @@ import {
   Linking,
 } from "react-native";
 import { requestLocationPermission } from "../../utils/Location/permissions";
+import { MOCK_LOCATION_ERROR_CODE } from "../../utils/Location/mockLocationGuard";
 
 interface Coords {
   latitude: number;
@@ -115,6 +116,12 @@ const useLocationHook = () => {
     console.log("Geolocation error:", err.code, err.message);
 
     setLoading(false);
+
+    // Mock location: the app-wide MockLocationScreen takes over.
+    if (err.code === MOCK_LOCATION_ERROR_CODE) {
+      setError(err.message);
+      return;
+    }
 
     if (err.code === 1) {
       setError("Permission denied");

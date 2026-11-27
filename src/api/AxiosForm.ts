@@ -1,4 +1,6 @@
 import axios from "axios";
+import { Platform } from "react-native";
+import { APP_VERSION } from "../utils/appVersion";
 import store from "../components/redux/Store";
 import {handleUnauthorized} from "./handleUnauthorized";
 export const BASE_URL = "https://elofic.fieldkonnect.io/";
@@ -13,6 +15,8 @@ axiosClientForm.interceptors.request.use(async (config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
   config.headers["Content-Type"] = "multipart/form-data";
+  config.headers["X-App-Version"] = APP_VERSION;
+  config.headers["X-Device-Type"] = Platform.OS;
   return config;
 });
 

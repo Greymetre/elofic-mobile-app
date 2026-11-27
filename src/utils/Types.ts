@@ -16,6 +16,7 @@ export type RootStackParamList = {
   SignUpScreen: undefined;
   AccountPendingScreen: undefined;
   ForceUpdateScreen: undefined;
+  MockLocationScreen: undefined;
   CustomerDetails: undefined;
   TourPlanPage: undefined;
   CreatePlan: undefined | { item: number | string };

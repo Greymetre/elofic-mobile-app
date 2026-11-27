@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { Platform } from 'react-native';
+import { APP_VERSION } from '../utils/appVersion';
 import Toast from 'react-native-toast-message';
 import store from '../components/redux/Store';
 import {handleUnauthorized} from './handleUnauthorized';
@@ -30,6 +32,9 @@ const axiosClient = axios.create({ baseURL: BASE_URL });
 
 axiosClient.interceptors.request.use(async config => {
   const token = store.getState()?.auth?.token;
+  // Lets the backend keep the user's installed app version up to date.
+  config.headers['X-App-Version'] = APP_VERSION;
+  config.headers['X-Device-Type'] = Platform.OS;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
     config.headers['Content-Type'] = 'application/json';

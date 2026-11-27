@@ -1,6 +1,6 @@
 import Geolocation from '@react-native-community/geolocation';
 import BackgroundService from 'react-native-background-actions';
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 import store from '../../components/redux/Store';
 
@@ -8,6 +8,17 @@ const LOCATION_INTERVAL_MS = 5 * 60 * 1000;
 const LIVE_LOCATION_URL = 'https://elofic.fieldkonnect.io/api/updateLiveLocation';
 const QUEUE_KEY = 'elofic_live_location_queue_v1';
 const locationStorage = createMMKV({ id: 'elofic-live-location-storage' });
+
+// Android: native foreground service (android/.../tracking) that keeps running
+// in the background and after the app is killed / phone restarted.
+type NativeLocationTracker = {
+  start: (config: { token: string; url: string; intervalMs: number }) => Promise<boolean>;
+  stop: () => Promise<boolean>;
+  isTracking: () => Promise<boolean>;
+  updateToken: (token: string) => void;
+};
+const NativeTracker: NativeLocationTracker | undefined =
+  Platform.OS === 'android' ? NativeModules.LocationTracker : undefined;
 
 type QueuedLocation = {
   latitude: string;
@@ -172,9 +183,28 @@ class LocationService {
     this.stopLocationWatch();
   };
 
+  private androidTracking = false;
+
   startTracking = async () => {
+    const token = store.getState()?.auth?.token;
+    if (!token) return false;
+
+    if (NativeTracker) {
+      // Idempotent: also refreshes the token if the service is already running.
+      try {
+        this.androidTracking = await NativeTracker.start({
+          token,
+          url: LIVE_LOCATION_URL,
+          intervalMs: LOCATION_INTERVAL_MS,
+        });
+        return this.androidTracking;
+      } catch (error) {
+        console.log('[LiveLocation] Unable to start native tracking:', error);
+        return false;
+      }
+    }
+
     if (this.isTracking() || this.starting) return true;
-    if (!store.getState()?.auth?.token) return false;
 
     this.starting = true;
     try {
@@ -208,6 +238,18 @@ class LocationService {
   };
 
   stopTracking = async () => {
+    if (NativeTracker) {
+      this.androidTracking = false;
+      try {
+        await NativeTracker.stop();
+      } catch (error) {
+        console.log('[LiveLocation] Unable to stop native tracking:', error);
+      }
+      // Also stop the old JS service if an earlier build left it running.
+      if (BackgroundService.isRunning()) await BackgroundService.stop().catch(() => {});
+      return true;
+    }
+
     if (Platform.OS === 'ios') {
       if (this.iosTracking) await this.sendCurrentLocation();
       this.iosTracking = false;
@@ -232,7 +274,10 @@ class LocationService {
     }
   };
 
-  isTracking = () => Platform.OS === 'ios' ? this.iosTracking : BackgroundService.isRunning();
+  isTracking = () => {
+    if (NativeTracker) return this.androidTracking;
+    return Platform.OS === 'ios' ? this.iosTracking : BackgroundService.isRunning();
+  };
 }
 
 export default new LocationService();

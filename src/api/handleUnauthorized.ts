@@ -1,6 +1,7 @@
 import Toast from 'react-native-toast-message';
 import store from '../components/redux/Store';
 import {logout} from '../components/redux/slice/AuthSlice';
+import LocationService from '../utils/Location/LocationService';
 
 let isHandlingUnauthorized = false;
 
@@ -10,6 +11,7 @@ export const handleUnauthorized = () => {
   }
 
   isHandlingUnauthorized = true;
+  LocationService.stopTracking().catch(() => {});
   store.dispatch(logout());
   Toast.show({
     type: 'error',

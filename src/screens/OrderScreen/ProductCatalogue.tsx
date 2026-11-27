@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+    ActivityIndicator,
     Alert,
     BackHandler,
     Keyboard,
@@ -44,6 +45,27 @@ interface DropdownItem {
     label: string;
     value: number | string;
 }
+
+const SEARCH_FIELDS = [
+    'product_name',
+    'material_no',
+    'product_code',
+    'part_no',
+    'part_number',
+    'model_no',
+    'model_name',
+    'model',
+];
+
+const getModel = (p: any) => p?.model_no ?? p?.model_name ?? p?.model ?? '';
+
+// Material no. comes as material_no/product_code from the API, or inside the product name, e.g. "EK-5252 AIR FILTER(FAFFA2WX5252E5EXPX)".
+const getMaterialNo = (p: any, name?: string) => {
+    const direct = String(p?.material_no || p?.product_code || p?.product_no || '').trim();
+    if (direct && direct !== '-') return direct;
+    const match = String(name ?? p?.product_name ?? '').match(/\(([A-Za-z0-9-]+)\)\s*$/);
+    return match ? match[1] : '';
+};
 const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
     const [familySelect, setFamilySelect] = useState<DropdownItem[]>([]);
     const [selectedFamilyId, setSelectedFamilyId] = useState<
@@ -58,6 +80,86 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
     const [isEditingQty, setIsEditingQty] = useState(false);
     const [tempQuantity, setTempQuantity] = useState<string>('');
     const [cart, setCart] = useState<CartItem[]>(() => (route?.params?.initialCart || []));
+    const [searchText, setSearchText] = useState('');
+    const [searchResults, setSearchResults] = useState<any[]>([]);
+    const [searching, setSearching] = useState(false);
+    const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const searchRequestId = useRef(0);
+
+    useEffect(() => {
+        if (searchTimer.current) clearTimeout(searchTimer.current);
+        const query = searchText.trim();
+        if (query.length < 2) {
+            searchRequestId.current += 1;
+            setSearchResults([]);
+            setSearching(false);
+            return;
+        }
+
+        searchTimer.current = setTimeout(async () => {
+            const requestId = ++searchRequestId.current;
+            const token = store.getState().auth?.token;
+            if (!token) return;
+            setSearching(true);
+            try {
+                const res = await fetch(
+                    `https://elofic.fieldkonnect.io/api/getProductList?search=${encodeURIComponent(query)}`,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            Accept: 'application/json',
+                        },
+                    },
+                );
+                const json = await res.json();
+                if (requestId !== searchRequestId.current) return;
+
+                const list = Array.isArray(json?.data) ? json.data : [];
+                const q = query.toLowerCase();
+                const filtered = list.filter((p: any) =>
+                    SEARCH_FIELDS.some(field =>
+                        String(p?.[field] ?? '').toLowerCase().includes(q),
+                    ),
+                );
+                setSearchResults(filtered.slice(0, 20));
+            } catch (err) {
+                console.error('Product search error:', err);
+                if (requestId === searchRequestId.current) setSearchResults([]);
+            } finally {
+                if (requestId === searchRequestId.current) setSearching(false);
+            }
+        }, 400);
+
+        return () => {
+            if (searchTimer.current) clearTimeout(searchTimer.current);
+        };
+    }, [searchText]);
+
+    const onSelectSearchResult = async (p: any) => {
+        Keyboard.dismiss();
+        setSearchText('');
+        setSearchResults([]);
+
+        const product = {
+            label: p.product_name,
+            value: p.id,
+            detailId: p.detail_id,
+            price: Number(p?.price || 0),
+        };
+        setSelectedProduct(product);
+        setQuantity(1);
+
+        let subcategoryId = p?.subcategory_id;
+        if (!subcategoryId) {
+            const details = await fetchProductDetails(p.id);
+            subcategoryId = details?.subcategory_id;
+        } else {
+            fetchProductDetails(p.id);
+        }
+        if (subcategoryId) {
+            setSelectedFamilyId(subcategoryId);
+        }
+    };
 
     const resetPageState = useCallback(() => {
         setSelectedFamilyId(null);
@@ -176,15 +278,17 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
 
             if (json?.status === 'success') {
                 setProductDetails(json.data);
-            } else {
-                setProductDetails(null);
+                return json.data;
             }
+            setProductDetails(null);
+            return null;
         } catch (error) {
             console.log('Product details error', error);
             Toast.show({
                 type: 'error',
                 text1: 'Failed to load product details',
             });
+            return null;
         }
     };
 
@@ -287,6 +391,81 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
             // contentContainerStyle={{ padding: 16 }}
             >
                 {/* <ScrollView style={[styles.container, { paddingHorizontal: rw(18) }]} > */}
+                <View style={{ gap: 10, marginTop: 20 }}>
+                    <AppText size={16} color="black" family="InterBold" opacity={0.8}>
+                        Search Product
+                    </AppText>
+                    <View style={[styles.selectUser, searchStyles.searchBox]}>
+                        <TextInput
+                            style={searchStyles.searchInput}
+                            placeholder="Search by name, part no or model"
+                            placeholderTextColor="#718096"
+                            value={searchText}
+                            onChangeText={setSearchText}
+                            autoCorrect={false}
+                            autoCapitalize="none"
+                            returnKeyType="search"
+                        />
+                        {searching ? (
+                            <ActivityIndicator size="small" color={colors.blue} />
+                        ) : searchText.length > 0 ? (
+                            <TouchableOpacity
+                                hitSlop={10}
+                                onPress={() => setSearchText('')}
+                            >
+                                <AppText size={16} color="#718096" family="InterBold">
+                                    ✕
+                                </AppText>
+                            </TouchableOpacity>
+                        ) : null}
+                    </View>
+                    {searchText.trim().length >= 2 && !searching && (
+                        <View style={searchStyles.resultsBox}>
+                            {searchResults.length === 0 ? (
+                                <AppText
+                                    size={13}
+                                    color="#718096"
+                                    family="InterMedium"
+                                    style={{ padding: 12, textAlign: 'center' }}
+                                >
+                                    No products found
+                                </AppText>
+                            ) : (
+                                searchResults.map((p, index) => {
+                                    const materialNo = getMaterialNo(p);
+                                    const model = getModel(p);
+                                    return (
+                                        <TouchableOpacity
+                                            key={`${p.id}-${index}`}
+                                            style={[
+                                                searchStyles.resultItem,
+                                                index === searchResults.length - 1 && {
+                                                    borderBottomWidth: 0,
+                                                },
+                                            ]}
+                                            onPress={() => onSelectSearchResult(p)}
+                                        >
+                                            <AppText size={14} color="black" family="InterSemiBold">
+                                                {p.product_name}
+                                            </AppText>
+                                            {(materialNo || model || p.subcategory_name) ? (
+                                                <AppText size={12} color="#718096" family="InterRegular">
+                                                    {[
+                                                        materialNo ? `Material No: ${materialNo}` : null,
+                                                        model ? `Model: ${model}` : null,
+                                                        p.subcategory_name || null,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join('  •  ')}
+                                                </AppText>
+                                            ) : null}
+                                        </TouchableOpacity>
+                                    );
+                                })
+                            )}
+                        </View>
+                    )}
+                </View>
                 <View style={[styles.row, { gap: 10, marginVertical: 20 }]}>
                     <View style={{ flex: 1, gap: 10 }}>
                         <AppText size={16} color="black" family="InterBold" opacity={0.8}>
@@ -324,7 +503,12 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
                         placeholderStyle={{ color: '#718096', fontSize: 14 }}
                         selectedTextStyle={{ color: colors.black, fontSize: 14 }}
                         inputSearchStyle={{ height: 40, fontSize: 14 }}
-                        data={products}
+                        data={
+                            selectedProduct &&
+                            !products.some(p => p.value === selectedProduct.value)
+                                ? [selectedProduct, ...products]
+                                : products
+                        }
                         search
                         maxHeight={300}
                         labelField="label"
@@ -379,7 +563,7 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
                                         family="InterSemiBold"
                                         opacity={0.8}
                                     >
-                                        Family
+                                        Segment
                                     </AppText>
                                     <AppText
                                         size={13}
@@ -387,7 +571,7 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
                                         family="InterRegular"
                                         opacity={0.8}
                                     >
-                                        {productDetails?.subcategory_name}
+                                        {productDetails?.subcategory_name || "-"}
                                     </AppText>
                                 </View>
                                 <View style={{ width: '48%', alignItems: 'center' }}>
@@ -397,7 +581,7 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
                                         family="InterSemiBold"
                                         opacity={0.8}
                                     >
-                                        Model
+                                        Material Desc.
                                     </AppText>
                                     <AppText
                                         size={13}
@@ -427,7 +611,7 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
                                         family="InterSemiBold"
                                         opacity={0.8}
                                     >
-                                        Code
+                                        Material No.
                                     </AppText>
                                     <AppText
                                         size={13}
@@ -435,7 +619,7 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
                                         family="InterRegular"
                                         opacity={0.8}
                                     >
-                                        {productDetails?.product_code}
+                                        {getMaterialNo(productDetails, selectedProduct?.label) || "-"}
                                     </AppText>
                                 </View>
                                 <View style={{ width: '48%', alignItems: 'center' }}>
@@ -559,5 +743,33 @@ const ProductCatalogue = ({ navigation, route }: ProductCatalogueProps) => {
         </View>
     );
 };
+
+const searchStyles = StyleSheet.create({
+    searchBox: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    searchInput: {
+        flex: 1,
+        fontSize: 14,
+        color: colors.black,
+        paddingVertical: 0,
+    },
+    resultsBox: {
+        backgroundColor: colors.white,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: '#E1DEDF',
+        overflow: 'hidden',
+    },
+    resultItem: {
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        borderBottomWidth: 1,
+        borderBottomColor: '#E1DEDF',
+        gap: 2,
+    },
+});
 
 export default ProductCatalogue;
