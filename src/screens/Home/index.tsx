@@ -980,7 +980,9 @@ const Home = () => {
           </AppText>
 
           {/* Options */}
-          {userTypes.map((type) => (
+          {userTypes
+            .filter((type) => !(pressType == 'add' && type.title2 == 'Distributor'))
+            .map((type) => (
             <TouchableOpacity
               key={type.id}
               activeOpacity={0.7}
