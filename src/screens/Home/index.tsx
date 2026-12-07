@@ -33,6 +33,8 @@ import DashboardSummary from '../../components/atoms/DashboardSummary'
 import TargetAchievementOverview from '../../components/atoms/TargetAchievementOverview'
 import SecondaryPartnerDetails from '../../components/atoms/SecondaryPartnerDetails'
 import TopPerformingSkus from '../../components/atoms/TopPerformingSkus'
+import TopCustomers from '../../components/atoms/TopCustomers'
+import SalesVsTarget from '../../components/atoms/SalesVsTarget'
 import PromotionalActivitiesOverview from '../../components/atoms/PromotionalActivitiesOverview'
 import FastImage from 'react-native-fast-image'
 
@@ -661,15 +663,19 @@ const Home = () => {
                 onViewAll={() => navigation.navigate('AttendanceOverviewDetails')}
               />
 
-              <DashboardSummary />
-
-              <SecondaryPartnerDetails />
+              <SalesVsTarget />
 
               <TargetAchievementOverview
                 onViewAll={() => navigation.navigate('SalesPerformance')}
               />
 
+              <TopCustomers />
+
               <TopPerformingSkus />
+
+              <DashboardSummary />
+
+              <SecondaryPartnerDetails />
 
               <PromotionalActivitiesOverview
                 onViewAll={() => navigation.navigate('PromotionalPerformance')}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -23,6 +23,9 @@ type PerformanceRow = {
   total_working_days: number;
   total_orders: number;
   total_customers: number;
+  total_distributors: number;
+  achievement_percentage: number;
+  target_mtd: number;
   achievement_mtd: number;
   achievement_percentage_mtd: number;
   today_sales_value: number;
@@ -35,25 +38,32 @@ type ReportColumn = {
   label: string;
   width: number;
   currency?: boolean;
+  percent?: boolean;
 };
 
-const reportColumns: ReportColumn[] = [
+// Target / achievement = primary (SAP) target and sales of the distributors assigned to the user
+const getReportColumns = (period: Period): ReportColumn[] => [
   { key: 'name', label: 'Name', width: 170 },
   { key: 'reporting_head', label: 'Reporting Head', width: 175 },
   { key: 'designation', label: 'Designation', width: 145 },
+  { key: 'total_distributors', label: 'Distributors', width: 120 },
+  { key: 'target', label: `Primary Target ${period}`, width: 175, currency: true },
+  { key: 'achievement', label: `Primary Achievement ${period}`, width: 205, currency: true },
+  { key: 'achievement_percentage', label: `%${period}`, width: 100, percent: true },
+  ...(period === 'YTD'
+    ? [
+      { key: 'target_mtd', label: 'Primary Target MTD', width: 175, currency: true },
+      { key: 'achievement_mtd', label: 'Primary Achievement MTD', width: 205, currency: true },
+      { key: 'achievement_percentage_mtd', label: '%MTD', width: 100, percent: true },
+    ] as ReportColumn[]
+    : []),
   { key: 'working_days_ratio', label: 'Working Days', width: 135 },
   { key: 'total_orders', label: 'Total Orders', width: 120 },
   { key: 'total_customers', label: 'Total Customer', width: 140 },
-  { key: 'target', label: 'Monthly Target Value', width: 180, currency: true },
-  { key: 'achievement', label: 'Achievement', width: 145, currency: true },
-  { key: 'achievement_mtd', label: 'Achievement MTD', width: 165, currency: true },
-  { key: 'achievement_percentage_mtd', label: '%MTD', width: 100 },
-  { key: 'today_sales_value', label: 'Today Sales Value', width: 155, currency: true },
+  { key: 'today_sales_value', label: 'Today Order Value', width: 155, currency: true },
   { key: 'mtd_visits', label: 'MTD Visit', width: 110 },
   { key: 'mtd_unique_visits', label: 'MTD Unique Visit', width: 155 },
 ];
-
-const TABLE_WIDTH = reportColumns.reduce((total, column) => total + column.width, 0);
 
 const formatCurrency = (amount: number) => `₹${(Number(amount || 0) / 100000).toFixed(2)}L`;
 
@@ -61,8 +71,8 @@ const getCellValue = (row: PerformanceRow, column: ReportColumn) => {
   if (column.key === 'working_days_ratio') {
     return `${row.working_days}/${row.total_working_days}`;
   }
-  if (column.key === 'achievement_percentage_mtd') {
-    return `${Number(row.achievement_percentage_mtd || 0).toFixed(2).replace(/\.00$/, '')}%`;
+  if (column.percent) {
+    return `${Number(row[column.key as keyof PerformanceRow] || 0).toFixed(2).replace(/\.00$/, '')}%`;
   }
   const value = row[column.key];
   return column.currency ? formatCurrency(Number(value)) : String(value ?? '—');
@@ -85,6 +95,8 @@ const SalesPerformanceScreen = () => {
   const [error, setError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const refreshingRef = useRef(false);
+  const reportColumns = useMemo(() => getReportColumns(period), [period]);
+  const tableWidth = reportColumns.reduce((total, column) => total + column.width, 0);
 
   useEffect(() => {
     let active = true;
@@ -191,7 +203,7 @@ const SalesPerformanceScreen = () => {
             </View>
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tableScroller}>
-              <View style={styles.table}>
+              <View style={[styles.table, { width: tableWidth }]}>
                 <View style={[styles.tableRow, styles.tableHeader]}>
                   {reportColumns.map(column => (
                     <View key={column.key} style={[styles.cell, { width: column.width }]}>
@@ -201,7 +213,7 @@ const SalesPerformanceScreen = () => {
                 </View>
                 {rows.length === 0 ? (
                   <View style={styles.emptyTable}>
-                    <AppText size={14} color="#89899F" family="InterMedium">No employees found</AppText>
+                    <AppText size={14} color="#89899F" family="InterMedium">No users with assigned distributors</AppText>
                   </View>
                 ) : rows.map((row, index) => (
                   <View key={row.id} style={[styles.tableRow, styles.dataRow, index % 2 === 1 && styles.alternateRow]}>
@@ -293,7 +305,7 @@ const styles = StyleSheet.create({
   dateValue: { marginTop: 2 },
   feedback: { minHeight: 290, gap: 12, alignItems: 'center', justifyContent: 'center' },
   tableScroller: { marginTop: 17, borderRadius: 13 },
-  table: { width: TABLE_WIDTH, overflow: 'hidden', borderRadius: 13, backgroundColor: colors.white },
+  table: { overflow: 'hidden', borderRadius: 13, backgroundColor: colors.white },
   tableRow: { flexDirection: 'row' },
   tableHeader: { minHeight: 50, backgroundColor: colors.blue },
   cell: { paddingHorizontal: 16, justifyContent: 'center' },

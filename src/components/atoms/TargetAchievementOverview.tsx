@@ -1,19 +1,31 @@
-import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import Svg, { Circle, Rect } from 'react-native-svg';
 import AppText from '../AppText/AppText';
 import { colors } from '../../utils/Colors';
 import { rw } from '../../utils/responsive';
 import PrimaryShineChip from './PrimaryShineChip';
+import axiosClient from '../../api/AxiosClient';
 
-const targetData = {
-  uniqueCustomers: 13,
+type TargetData = {
+  uniqueCustomers: number;
+  achievedValue: number;
+  targetValue: number;
+  todayQuantity: number;
+  todayValue: number;
+  mtdQuantity: number;
+  mtdValue: number;
+};
+
+const emptyTargetData: TargetData = {
+  uniqueCustomers: 0,
   achievedValue: 0,
-  targetValue: 227100000,
+  targetValue: 0,
   todayQuantity: 0,
   todayValue: 0,
-  mtdQuantity: 2780,
-  mtdValue: 317000,
+  mtdQuantity: 0,
+  mtdValue: 0,
 };
 
 const formatShortNumber = (amount: number) => {
@@ -63,9 +75,42 @@ const PercentageRing = ({ percentage }: { percentage: number }) => {
 };
 
 const TargetAchievementOverview = ({ onViewAll }: { onViewAll?: () => void }) => {
-  const percentage = targetData.targetValue > 0
-    ? Math.min(100, (targetData.achievedValue / targetData.targetValue) * 100)
+  const [targetData, setTargetData] = useState<TargetData>(emptyTargetData);
+  const [loading, setLoading] = useState(true);
+
+  // primary (SAP) sales of the distributors assigned to the user / team vs this month's primary target
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      axiosClient.get('api/dashboard/primary-target-achievement')
+        .then(response => {
+          const data = response.data?.data ?? {};
+          if (active) {
+            setTargetData({
+              uniqueCustomers: Number(data.unique_customers || 0),
+              achievedValue: Number(data.achieved_value || 0),
+              targetValue: Number(data.target_value || 0),
+              todayQuantity: Number(data.today_quantity || 0),
+              todayValue: Number(data.today_value || 0),
+              mtdQuantity: Number(data.mtd_quantity || 0),
+              mtdValue: Number(data.mtd_value || 0),
+            });
+          }
+        })
+        .catch(error => console.log('Failed to fetch primary target achievement:', error))
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
+
+  const actualPercentage = targetData.targetValue > 0
+    ? (targetData.achievedValue / targetData.targetValue) * 100
     : 0;
+  const percentage = Math.min(100, actualPercentage);
 
   return (
     <View style={styles.section}>
@@ -82,6 +127,11 @@ const TargetAchievementOverview = ({ onViewAll }: { onViewAll?: () => void }) =>
       </View>
 
       <View style={styles.card}>
+        {loading && (
+          <View style={styles.loader}>
+            <ActivityIndicator color={colors.blue} />
+          </View>
+        )}
         <View style={styles.cardHeader}>
           <View style={styles.chartIcon}><ChartIcon /></View>
           <AppText size={18} family="InterBold" color="#171719" lineHeight={23} style={styles.cardTitle}>
@@ -102,8 +152,10 @@ const TargetAchievementOverview = ({ onViewAll }: { onViewAll?: () => void }) =>
                 <AppText size={28} color="#171719" family="InterBold">₹{formatShortNumber(targetData.achievedValue)}</AppText>
               </View>
               <View style={styles.targetText}>
-                <AppText size={22} color="#159F69" family="InterBold">{Math.round(percentage)}%</AppText>
-                <AppText size={11} color="#838386" family="InterMedium">of ₹{formatShortNumber(targetData.targetValue)}</AppText>
+                <AppText size={22} color="#159F69" family="InterBold">{Math.round(actualPercentage)}%</AppText>
+                <AppText size={11} color="#838386" family="InterMedium">
+                  {targetData.targetValue > 0 ? `of ₹${formatShortNumber(targetData.targetValue)}` : 'No target set'}
+                </AppText>
               </View>
             </View>
             <View style={styles.track}>
@@ -138,6 +190,7 @@ const Summary = ({ title, quantity, value, bordered = false }: { title: string; 
 );
 
 const styles = StyleSheet.create({
+  loader: { ...StyleSheet.absoluteFillObject, zIndex: 1, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.7)' },
   section: { marginTop: 26, paddingHorizontal: 20 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   headerAction: { flexDirection: 'row', alignItems: 'center', gap: 8 },
